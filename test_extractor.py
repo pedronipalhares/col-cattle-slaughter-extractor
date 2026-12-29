@@ -11,6 +11,18 @@ from extractors.utils import save_dataset
 
 
 class ExtractorTests(unittest.TestCase):
+    def test_dane_footnotes_and_dates(self):
+        import sys
+        with patch.object(sys, "path", [str(run.ROOT / "extractors"), *sys.path]):
+            from col_cattle_slaughter import ColombiaCattleSlaughterExtractor
+            for male in ["Machos", "Machos 1"]:
+                raw = pd.DataFrame({"Period": [pd.Timestamp("2025-01-01"), "feb-2025P"],
+                                    "Cabezas1": [100, 101], male: [49, 50],
+                                    "Hembras": [45, 44], "Terneros": [6, 7]})
+                out = ColombiaCattleSlaughterExtractor()._process_data(raw)
+                self.assertEqual(out["Calves"].tolist(), [6, 7])
+                self.assertEqual(out["Date"].dt.month.tolist(), [1, 2])
+
     def test_entrypoints(self):
         for step in run.PLAN["steps"]:
             path = run.ROOT / "extractors" / (step["name"] + ".py")

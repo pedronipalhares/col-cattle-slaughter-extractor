@@ -4,7 +4,7 @@ Follow Colombian slaughter volumes through the cattle cycle. Match reporting cov
 
 **Livestock and meat** · Python 3.11 · [Portfolio index](https://github.com/pedronipalhares/equity-research-data)
 
-> **Source check failed** · The offline suite passed. The live check did not produce a validated result. Review source availability and the parser before using this pipeline.
+> **Download verified** · The live run produced 1 local file(s) and passed the runner’s output checks. This confirms retrieval at test time. It does not establish that every historical period is complete.
 
 ## Data and method
 
@@ -12,7 +12,7 @@ Follow Colombian slaughter volumes through the cattle cycle. Match reporting cov
 
 1. [col_cattle_slaughter](extractors/col_cattle_slaughter.py) → `COL_CATTLE_SLAUGHTER.csv`.
 
-**Implementation guide** — [`_fetch_data()`](extractors/col_cattle_slaughter.py#L53) · [`_process_data()`](extractors/col_cattle_slaughter.py#L116) · [`_save_data()`](extractors/col_cattle_slaughter.py#L176) · [`extract()`](extractors/col_cattle_slaughter.py#L194) · [`run()`](extractors/col_cattle_slaughter.py#L243)
+**Implementation guide** — [`_fetch_data()`](extractors/col_cattle_slaughter.py#L38) · [`_process_data()`](extractors/col_cattle_slaughter.py#L97) · [`_save_data()`](extractors/col_cattle_slaughter.py#L144) · [`extract()`](extractors/col_cattle_slaughter.py#L162) · [`run()`](extractors/col_cattle_slaughter.py#L211)
 
 ## Installation
 
@@ -30,6 +30,8 @@ python -m pip install -r requirements.txt
 
 The code does not require an API key. Access remains subject to the source provider’s terms and availability.
 
+The DANE workbook reports calves as `Terneros`. The output labels them `Calves`. The parser handles both Excel dates and provisional Spanish month labels.
+
 ## Run and verify
 
 ```sh
@@ -46,7 +48,7 @@ Look under `datasets/`. The runner checks for populated files and reports how ma
 
 | File or pattern | Fields and units |
 | --- | --- |
-| `COL_CATTLE_SLAUGHTER.csv` | `Date`, `Heads`, `Male`, `Female`, `Heifers` |
+| `COL_CATTLE_SLAUGHTER.csv` | `Date`, `Heads`, `Male`, `Female`, `Calves` |
 
 ## Inspect a result
 

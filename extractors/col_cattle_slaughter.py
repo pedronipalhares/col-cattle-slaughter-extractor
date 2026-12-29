@@ -1,11 +1,9 @@
 import pandas as pd
 import requests
-import ssl
-import urllib3
-import warnings
+import re
+from io import BytesIO
 import logging
 from bs4 import BeautifulSoup
-from urllib3.util.ssl_ import create_urllib3_context
 from pathlib import Path
 import os
 import sys
@@ -26,23 +24,10 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Disable SSL warnings
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-warnings.simplefilter(action='ignore', category=FutureWarning)
-warnings.filterwarnings("ignore")
-
-class TLSAdapter(requests.adapters.HTTPAdapter):
-    def init_poolmanager(self, *args, **kwargs):
-        ctx = create_urllib3_context()
-        ctx.check_hostname=True
-        ctx.verify_mode = ssl.CERT_REQUIRED
-        kwargs['ssl_context'] = ctx
-        return super(TLSAdapter, self).init_poolmanager(*args, **kwargs)
-
 class ColombiaCattleSlaughterExtractor:
     def __init__(self):
         self.filename = 'COL_CATTLE_SLAUGHTER.csv'
-        self.base_url = 'http://www.dane.gov.co/index.php/estadisticas-por-tema/agropecuario/encuesta-de-sacrificio-de-ganado'
+        self.base_url = 'https://www.dane.gov.co/index.php/estadisticas-por-tema/agropecuario/encuesta-de-sacrificio-de-ganado'
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/118.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -55,15 +40,11 @@ class ColombiaCattleSlaughterExtractor:
         try:
             logger.info("Fetching Colombian cattle slaughter data...")
             
-            # Create session with TLS adapter
-            session = requests.Session()
-            session.mount('https://', TLSAdapter())
-            
             # Get the main page
             response = requests.get(
                 self.base_url, 
                 headers=self.headers,
-                verify=True
+                timeout=45
             )
             
             logger.info(f"Response status code: {response.status_code}")
@@ -86,14 +67,14 @@ class ColombiaCattleSlaughterExtractor:
                 logger.error("Could not find the Excel file link")
                 return None
             
-            excel_url = 'http://www.dane.gov.co/' + excel_link['href']
+            excel_url = 'https://www.dane.gov.co/' + excel_link['href']
             logger.info(f"Excel file URL: {excel_url}")
             
             # Download the Excel file
             excel_response = requests.get(
                 excel_url, 
                 headers=self.headers,
-                verify=True
+                timeout=45
             )
             
             if excel_response.status_code != 200:
@@ -102,7 +83,7 @@ class ColombiaCattleSlaughterExtractor:
             
             # Process the Excel file
             df = pd.read_excel(
-                excel_response.content,
+                BytesIO(excel_response.content),
                 sheet_name='Cuadro 1',
                 skiprows=9
             )
@@ -125,41 +106,28 @@ class ColombiaCattleSlaughterExtractor:
             logger.info(f"Initial columns: {df.columns.tolist()}")
             logger.info(f"First few rows:\n{df.head()}")
             
-            # Filter rows with positive values in Cabezas1
-            df = df[df.Cabezas1 > 0]
-            
-            # Select and rename columns
-            df = df.filter(['Unnamed: 0', 'Cabezas1', 'Machos', 'Hembras', 'Terneros'])
-            df.columns = ['Date', 'Heads', 'Male', 'Female', 'Heifers']
-            
-            # Extract date information
-            df['DateText'] = df['Date'].str.replace('P', '')
-            df['Year'] = df['DateText'].str[-4:]
-            df['Month'] = df['DateText'].str[:3]
-            
-            # Map month names to numbers
-            month_map = {
-                'ene': 1, 'feb': 2, 'mar': 3, 'abr': 4, 'may': 5, 'jun': 6,
-                'jul': 7, 'ago': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dic': 12
-            }
-            df['Month'] = df['Month'].replace(month_map)
-            
-            # Split data into two dataframes for processing
-            datedf = df[df.Year.notna()].copy()
-            datedf['Month'] = datedf['Month'].astype(int)
-            datedf['Year'] = datedf['Year'].astype(int)
-            datedf['Date'] = pd.to_datetime(dict(year=datedf.Year, month=datedf.Month, day=1))
-            
-            correctdf = df[df.Year.isna()].copy()
-            correctdf['Date'] = pd.to_datetime(correctdf.Date)
-            
-            # Drop unnecessary columns
-            correctdf = correctdf.drop(['DateText', 'Year', 'Month'], axis=1)
-            datedf = datedf.drop(['DateText', 'Year', 'Month'], axis=1)
-            
-            # Combine the dataframes
-            df = pd.concat([correctdf, datedf])
-            
+            # DANE sometimes appends footnote numbers to the labels.
+            labels = {re.sub(r"[\s0-9¹²*]+$", "", str(c)).casefold(): c for c in df}
+            fields = ["cabezas", "machos", "hembras", "terneros"]
+            df = df.loc[:, [df.columns[0], *(labels[c] for c in fields)]].copy()
+            df.columns = ["Date", "Heads", "Male", "Female", "Calves"]
+            for name in df.columns[1:]:
+                df[name] = pd.to_numeric(df[name], errors="coerce")
+            df = df.loc[df["Heads"] > 0].copy()
+            months = "ene feb mar abr may jun jul ago sep oct nov dic".split()
+
+            def month_start(value):
+                if isinstance(value, str):
+                    match = re.search(r"([a-z]{3}).*?(20[0-9]{2})", value.strip().lower())
+                    if match and match[1] in months:
+                        return pd.Timestamp(int(match[2]), months.index(match[1]) + 1, 1)
+                ts = pd.Timestamp(value)
+                return ts.to_period("M").to_timestamp()
+
+            df["Date"] = df["Date"].map(month_start)
+            if df["Date"].isna().any() or df["Date"].duplicated().any():
+                raise ValueError("Missing or duplicated month in DANE cattle table")
+
             # Sort by date
             df = df.sort_values('Date')
             
@@ -222,7 +190,7 @@ def main():
         df = extractor.extract()
         if df is None or df.empty:
             return df
-        metrics = [c for c in ["Heads", "Male", "Female", "Heifers"] if c in df.columns]
+        metrics = [c for c in ["Heads", "Male", "Female", "Calves"] if c in df.columns]
         if metrics:
             long_records = []
             for metric in metrics:
