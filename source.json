@@ -1,0 +1,22 @@
+{
+  "name": "Colombia · Cattle slaughter",
+  "hosts": [
+    "www.dane.gov.co"
+  ],
+  "credentials": [],
+  "steps": [
+    {
+      "name": "col_cattle_slaughter",
+      "args": [],
+      "env": {},
+      "credentials": [],
+      "outputs": {
+        "datasets": [
+          "COL_CATTLE_SLAUGHTER.csv"
+        ],
+        "assets": []
+      },
+      "required": []
+    }
+  ]
+}
